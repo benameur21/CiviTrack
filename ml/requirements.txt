@@ -1,0 +1,26 @@
+# Core data & ML
+numpy>=1.26
+pandas>=2.2
+scikit-learn>=1.5
+matplotlib>=3.9
+seaborn>=0.13
+joblib>=1.4
+
+# Deep Learning & NLP (Tokenization + Sequential models)
+torch>=2.3
+transformers>=4.44
+datasets>=2.20
+accelerate>=0.34
+sentence-transformers>=3.0
+spacy>=3.7
+
+# Similarity Search
+faiss-cpu>=1.8
+
+# Hybrid LLM (Groq)
+groq>=0.11
+python-dotenv>=1.0
+
+# Utilities
+requests>=2.32
+tqdm>=4.66

@@ -1,0 +1,22 @@
+# Environments & secrets
+.env
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Data & generated model artifacts
+ml/data/raw/*
+ml/data/processed/*
+ml/artifacts/*
+!ml/data/raw/.gitkeep
+!ml/data/processed/.gitkeep
+!ml/artifacts/.gitkeep
+
+# Frontend / OS
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+Thumbs.db
+
