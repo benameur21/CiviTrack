@@ -908,7 +908,16 @@ export default function App() {
                       <div className="field">
                         <div className="label"><MapPinIcon size={12} /> Extracted Location</div>
                         <div className="value">{result.location || 'Not mentioned'}</div>
-                        <div className="sub">{result.location ? 'Auto-extracted from text' : 'No street/ZIP detected'}</div>
+                        {result.location_missing ? (
+                          <div style={{ marginTop: 6 }}>
+                            <span className="badge Medium">
+                              <AlertIcon size={11} />
+                              Location needed for {result.complaint_category}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="sub">{result.location ? 'Auto-extracted from text' : 'Location optional'}</div>
+                        )}
                       </div>
                       <div className="field">
                         <div className="label"><CopyCheckIcon size={12} /> Similar Complaints</div>
@@ -1255,6 +1264,14 @@ export default function App() {
                 <div className="field">
                   <div className="label"><MapPinIcon size={12} /> Location</div>
                   <div className="value">{selectedComplaint.location || 'Not mentioned'}</div>
+                  {selectedComplaint.location_missing && (
+                    <div style={{ marginTop: 6 }}>
+                      <span className="badge Medium">
+                        <AlertIcon size={11} />
+                        Location needed
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="field">
                   <div className="label"><CopyCheckIcon size={12} /> Related Reports</div>

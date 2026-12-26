@@ -1,6 +1,6 @@
 """Unit tests for deterministic NLP helper functions in ml/pipeline.py."""
 
-from ml.pipeline import detect_language, extract_location_rules, score_priority_rules
+from ml.pipeline import check_location_status, detect_language, extract_location_rules, score_priority_rules
 
 
 def test_detect_language_english():
@@ -24,6 +24,14 @@ def test_extract_location_street_and_zip():
 
 def test_extract_location_none_when_missing():
     assert extract_location_rules("The streetlights are completely dark at night.") is None
+
+
+def test_extract_location_tunisian_derja():
+    loc = extract_location_rules(
+        "ya jemaa m famech leau le dhaw f kalaa sghira soussa aaychekom al9awou solution for 2 weeks"
+    )
+    assert loc is not None
+    assert "kalaa sghira soussa" in loc.lower()
 
 
 def test_priority_critical_keyword():
@@ -54,3 +62,9 @@ def test_priority_medium():
 def test_priority_low():
     level, _ = score_priority_rules("Request to paint park bench.", similar_count=0)
     assert level == "Low"
+
+
+def test_location_required_flag():
+    assert check_location_status("Public lighting", None) == (True, True)
+    assert check_location_status("Public lighting", "Oakwood Avenue") == (True, False)
+    assert check_location_status("Noise", None) == (False, False)

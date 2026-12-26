@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, text
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DB_PATH = Path("backend/complaints.db")
@@ -55,6 +55,8 @@ class ComplaintRecord(Base):
     priority_reason = Column(Text, default="")
     responsible_department = Column(String(150), nullable=False)
     location = Column(String(200), nullable=True)
+    location_required = Column(Boolean, default=True)
+    location_missing = Column(Boolean, default=False)
     similar_count = Column(Integer, default=0)
     similar_matches_json = Column(Text, default="[]")
     suggested_action = Column(Text, default="")
@@ -76,6 +78,8 @@ class ComplaintRecord(Base):
             "priority_reason": self.priority_reason,
             "responsible_department": self.responsible_department,
             "location": self.location,
+            "location_required": bool(self.location_required),
+            "location_missing": bool(self.location_missing),
             "similar_complaints": {
                 "count": self.similar_count,
                 "top_matches": json.loads(self.similar_matches_json or "[]"),
@@ -96,6 +100,10 @@ def init_db() -> None:
             conn.execute(text("ALTER TABLE complaints ADD COLUMN user_id INTEGER"))
         if "submitted_by" not in cols:
             conn.execute(text("ALTER TABLE complaints ADD COLUMN submitted_by VARCHAR(120) DEFAULT 'Citizen'"))
+        if "location_required" not in cols:
+            conn.execute(text("ALTER TABLE complaints ADD COLUMN location_required BOOLEAN DEFAULT 1"))
+        if "location_missing" not in cols:
+            conn.execute(text("ALTER TABLE complaints ADD COLUMN location_missing BOOLEAN DEFAULT 0"))
 
 
 def get_db():

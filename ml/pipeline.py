@@ -9,8 +9,6 @@ Combines all NLP pillars into one clean callable class (`ComplaintAnalyzer`):
 5. Priority & Action (Hybrid)(Deterministic risk rules + Groq LLM JSON reasoning)
 6. Department Routing        (Auditable category -> department lookup table)
 
-Can be tested directly from CLI or imported by FastAPI in Step 7!
-
 Usage:
     python ml/pipeline.py
     python ml/pipeline.py --text "There's been no public lighting in our street for three days, and it is becoming dangerous at night."
@@ -86,11 +84,43 @@ DEFAULT_ACTIONS: dict[str, dict[str, str]] = {
 }
 
 STREET_REGEX = re.compile(
-    r"\b([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+){0,3}\s+"
-    r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Alley|Square|Plaza))\b"
+    r"\b([A-Za-z][a-zA-Z0-9'-]+(?:\s+[A-Za-z][a-zA-Z0-9'-]+){0,3}\s+"
+    r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Alley|Square|Plaza|Rue|Av|Quartier|Hay|Cité|Cite))\b",
+    re.IGNORECASE,
 )
-ZIP_REGEX = re.compile(r"\b\d{5}\b")
+# Lightweight multilingual preposition pattern (FR / EN / Tunisian Derja / Arabic)
+LOC_PREP_REGEX = re.compile(
+    r"\b(?:f|fi|dans(?:\s+la|\s+le)?|rue|avenue|in|at|near|في)\s+"
+    r"([a-zA-Z\u0600-\u06FF'-]+(?:\s+[a-zA-Z\u0600-\u06FF'-]+){0,3}?)"
+    r"(?=\s+(?:aaychekom|3aychek|please|svp|for|since|depuis|منذ|and|et|و|la|not|is|est|al9awou|men|m|ma)\b|[.,;!?]|$)",
+    re.IGNORECASE,
+)
+STOP_LOCATIONS = {
+    "our street", "my street", "the street", "the building", "our building",
+    "the basement", "the hallway", "the corner", "our apartment", "the apartment",
+    "la rue", "notre rue", "notre quartier", "le quartier", "شارعنا", "الشارع", "منزلنا",
+    "night", "days", "three days", "3 days", "2 weeks", "two weeks", "week", "morning",
+    "the morning", "dark", "danger", "urgent",
+}
+ZIP_REGEX = re.compile(r"\b\d{4,5}\b")
 ARABIC_REGEX = re.compile(r"[\u0600-\u06FF]")
+
+LOCATION_REQUIRED_CATEGORIES = {
+    "Public lighting",
+    "Roads & sidewalks",
+    "Water & plumbing",
+    "Waste & sanitation",
+    "Parking & traffic",
+    "Parks & trees",
+    "Heating & housing",
+}
+
+
+def check_location_status(category: str, location: str | None) -> tuple[bool, bool]:
+    """Return (location_required, location_missing) based on complaint category."""
+    required = category in LOCATION_REQUIRED_CATEGORIES
+    missing = required and not bool(location and str(location).strip())
+    return required, missing
 
 CRITICAL_KEYWORDS = [
     "gas leak", "fire", "live wire", "electrocut", "explosion", "collapsed",
@@ -132,8 +162,21 @@ def detect_language(text: str) -> str:
 def extract_location_rules(text: str) -> str | None:
     found: list[str] = []
     for match in STREET_REGEX.findall(text):
-        if match not in found:
-            found.append(match)
+        cleaned = " ".join(match.split())
+        if cleaned.lower() not in STOP_LOCATIONS and cleaned not in found:
+            found.append(cleaned)
+
+    if not found:
+        for match in LOC_PREP_REGEX.findall(text):
+            cleaned = " ".join(match.split()).strip(" -'")
+            if len(cleaned) >= 3 and cleaned.lower() not in STOP_LOCATIONS and cleaned not in found:
+                # Filter out pure numbers or generic phrases containing "street/our/my"
+                if any(tok in {"our", "my", "the", "a", "an", "notre", "mon", "ma"} for tok in cleaned.lower().split()):
+                    continue
+                if cleaned.isdigit():
+                    continue
+                found.append(cleaned)
+
     zip_match = ZIP_REGEX.findall(text)
     if zip_match:
         found.append(f"ZIP {zip_match[0]}")
@@ -301,14 +344,17 @@ class ComplaintAnalyzer:
             return None
 
         system_prompt = (
-            "You are a municipal triage NLP assistant. Return ONLY valid JSON with keys:\n"
+            "You are a multilingual municipal triage NLP assistant (supports English, French, Arabic, and Tunisian Derja / Arabizi). "
+            "Return ONLY valid JSON with keys:\n"
             '  "category": one of ' + json.dumps(self.categories) + ",\n"
             '  "priority_level": one of ["Low", "Medium", "High", "Critical"],\n'
             '  "priority_reason": short 1-sentence reason,\n'
-            '  "location": extracted street/area/landmark string or null if not mentioned,\n'
+            '  "location": extracted city, town, neighborhood, street, landmark, or postal code '
+            "(even if lowercase or in Arabizi/Derja after 'f', 'fi', 'dans', 'in', 'في', e.g. 'f kalaa sghira soussa' -> 'Kalaa Sghira, Sousse'), "
+            "or null ONLY if genuinely not mentioned,\n"
             '  "suggested_action": concise actionable step (max 10 words).\n'
             "Use the local model and FAISS similar-complaint category as strong context, "
-            "and prioritize meaning on free-text or non-English complaints."
+            "and prioritize meaning on free-text, code-switched, or non-English complaints."
         )
         user_payload = {
             "complaint_text": text,
@@ -397,6 +443,8 @@ class ComplaintAnalyzer:
             )
             llm_used = False
 
+        location_required, location_missing = check_location_status(category, location)
+
         return {
             "input_text": cleaned,
             "language": language,
@@ -407,6 +455,8 @@ class ComplaintAnalyzer:
             "priority_reason": priority_reason,
             "responsible_department": self.department_map.get(category, "Municipal services"),
             "location": location,
+            "location_required": location_required,
+            "location_missing": location_missing,
             "similar_complaints": similar,
             "suggested_action": suggested_action,
             "engine": {

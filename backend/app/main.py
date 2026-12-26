@@ -198,6 +198,8 @@ def analyze_complaint(
         priority_reason=result["priority_reason"],
         responsible_department=result["responsible_department"],
         location=result["location"],
+        location_required=result.get("location_required", True),
+        location_missing=result.get("location_missing", False),
         similar_count=result["similar_complaints"]["count"],
         similar_matches_json=json.dumps(result["similar_complaints"]["top_matches"]),
         suggested_action=result["suggested_action"],
