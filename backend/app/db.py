@@ -55,14 +55,25 @@ class ComplaintRecord(Base):
     priority_reason = Column(Text, default="")
     responsible_department = Column(String(150), nullable=False)
     location = Column(String(200), nullable=True)
+    provided_location = Column(String(200), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    selected_category = Column(String(100), nullable=True)
+    image_filename = Column(String(255), nullable=True)
+    after_image_filename = Column(String(255), nullable=True)
     location_required = Column(Boolean, default=True)
     location_missing = Column(Boolean, default=False)
     similar_count = Column(Integer, default=0)
     similar_matches_json = Column(Text, default="[]")
     suggested_action = Column(Text, default="")
+    staff_response = Column(Text, nullable=True)
+    resolution_description = Column(Text, nullable=True)
+    expected_resolution_date = Column(String(30), nullable=True)
     engine_json = Column(Text, default="{}")
     status = Column(String(30), default="New", index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    assigned_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +89,12 @@ class ComplaintRecord(Base):
             "priority_reason": self.priority_reason,
             "responsible_department": self.responsible_department,
             "location": self.location,
+            "provided_location": self.provided_location,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "selected_category": self.selected_category,
+            "image_url": f"/api/uploads/{self.image_filename}" if self.image_filename else None,
+            "after_image_url": f"/api/uploads/{self.after_image_filename}" if self.after_image_filename else None,
             "location_required": bool(self.location_required),
             "location_missing": bool(self.location_missing),
             "similar_complaints": {
@@ -85,25 +102,92 @@ class ComplaintRecord(Base):
                 "top_matches": json.loads(self.similar_matches_json or "[]"),
             },
             "suggested_action": self.suggested_action,
+            "staff_response": self.staff_response,
+            "resolution_description": self.resolution_description,
+            "expected_resolution_date": self.expected_resolution_date,
             "engine": json.loads(self.engine_json or "{}"),
             "status": self.status,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+            "assigned_at": self.assigned_at.isoformat() if self.assigned_at else None,
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class AuditLogRecord(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    complaint_id = Column(Integer, ForeignKey("complaints.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_name = Column(String(120), nullable=False)
+    actor_role = Column(String(20), nullable=False)
+    action = Column(String(60), nullable=False)  # created | updated | deleted
+    field = Column(String(60), nullable=True)
+    old_value = Column(Text, nullable=True)
+    new_value = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "complaint_id": self.complaint_id,
+            "actor_name": self.actor_name,
+            "actor_role": self.actor_role,
+            "action": self.action,
+            "field": self.field,
+            "old_value": self.old_value,
+            "new_value": self.new_value,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class NotificationRecord(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    complaint_id = Column(Integer, ForeignKey("complaints.id", ondelete="CASCADE"), nullable=True)
+    title = Column(String(120), nullable=False)
+    message = Column(Text, nullable=False)
+    is_read = Column(Boolean, default=False, index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "complaint_id": self.complaint_id,
+            "title": self.title,
+            "message": self.message,
+            "is_read": bool(self.is_read),
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
-    # Safe lightweight migration for existing complaints.db without user_id/submitted_by
+    # Safe lightweight migration for existing complaints.db
+    migrations = {
+        "user_id": "INTEGER",
+        "submitted_by": "VARCHAR(120) DEFAULT 'Citizen'",
+        "location_required": "BOOLEAN DEFAULT 1",
+        "location_missing": "BOOLEAN DEFAULT 0",
+        "provided_location": "VARCHAR(200)",
+        "latitude": "FLOAT",
+        "longitude": "FLOAT",
+        "selected_category": "VARCHAR(100)",
+        "image_filename": "VARCHAR(255)",
+        "after_image_filename": "VARCHAR(255)",
+        "staff_response": "TEXT",
+        "resolution_description": "TEXT",
+        "expected_resolution_date": "VARCHAR(30)",
+        "assigned_at": "DATETIME",
+        "updated_at": "DATETIME",
+    }
     with engine.begin() as conn:
         cols = {row[1] for row in conn.execute(text("PRAGMA table_info(complaints)")).fetchall()}
-        if "user_id" not in cols:
-            conn.execute(text("ALTER TABLE complaints ADD COLUMN user_id INTEGER"))
-        if "submitted_by" not in cols:
-            conn.execute(text("ALTER TABLE complaints ADD COLUMN submitted_by VARCHAR(120) DEFAULT 'Citizen'"))
-        if "location_required" not in cols:
-            conn.execute(text("ALTER TABLE complaints ADD COLUMN location_required BOOLEAN DEFAULT 1"))
-        if "location_missing" not in cols:
-            conn.execute(text("ALTER TABLE complaints ADD COLUMN location_missing BOOLEAN DEFAULT 0"))
+        for col_name, col_type in migrations.items():
+            if col_name not in cols:
+                conn.execute(text(f"ALTER TABLE complaints ADD COLUMN {col_name} {col_type}"))
 
 
 def get_db():

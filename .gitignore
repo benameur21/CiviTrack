@@ -5,9 +5,11 @@ venv/
 __pycache__/
 *.py[cod]
 
-# Local SQLite database
+# Local SQLite database & uploaded images
 backend/*.db
 backend/*.sqlite3
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Data & generated model artifacts
 ml/data/raw/*

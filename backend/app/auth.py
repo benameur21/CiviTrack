@@ -8,13 +8,19 @@ from typing import Any
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from backend.app.db import UserRecord, get_db
 
-SECRET_KEY = os.getenv("AUTH_SECRET_KEY", "citizen-complaint-nlp-dev-secret-change-me")
+IS_PRODUCTION = os.getenv("ENV", "development").lower() == "production"
+DEV_SECRET_FALLBACK = "citizen-complaint-nlp-dev-secret-change-me"
+SECRET_KEY = os.getenv("AUTH_SECRET_KEY", DEV_SECRET_FALLBACK)
+if IS_PRODUCTION and (not os.getenv("AUTH_SECRET_KEY") or SECRET_KEY == DEV_SECRET_FALLBACK):
+    raise RuntimeError("AUTH_SECRET_KEY must be set to a strong random secret in production.")
+
+AUTH_COOKIE_NAME = "civitrack_token"
 JWT_ALGORITHM = "HS256"
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
 
@@ -64,20 +70,35 @@ def decode_access_token(token: str) -> dict[str, Any]:
         ) from exc
 
 
+def extract_token(request: Request, credentials: HTTPAuthorizationCredentials | None = None) -> str | None:
+    """Read JWT from Authorization Bearer header or HttpOnly cookie."""
+    if credentials and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header[len("Bearer "):].strip()
+    cookie_token = request.cookies.get(AUTH_COOKIE_NAME)
+    if cookie_token:
+        return cookie_token.strip()
+    return None
+
+
 def protect(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> UserRecord:
     """
     Sentinel guard (`protect`): verifies `Authorization: Bearer <JWT>`
-    and returns the authenticated user record.
+    or the `HttpOnly` auth cookie and returns the authenticated user record.
     """
-    if not credentials or credentials.scheme.lower() != "bearer":
+    token = extract_token(request, credentials)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required (missing Bearer token)",
+            detail="Authentication required",
         )
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(token)
     user = db.query(UserRecord).filter(UserRecord.id == int(payload["sub"])).first()
     if not user:
         raise HTTPException(
