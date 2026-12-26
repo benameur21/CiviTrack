@@ -109,6 +109,15 @@ def test_register_login_and_rbac(client: TestClient):
             client.patch(f"/api/complaints/{cid}", json={"status": "Resolved"}, headers=headers).status_code
             == 403
         )
+
+        # 8) Submission recorded an initial audit log entry
+        audit_res = client.get(f"/api/complaints/{cid}/audit", headers=headers)
+        assert audit_res.status_code == 200
+        assert len(audit_res.json()) == 1
+        assert audit_res.json()[0]["action"] == "created"
+
+        # 9) Citizen can delete their own complaint while status is 'New'
+        assert client.delete(f"/api/complaints/{cid}", headers=headers).status_code == 200
     finally:
         _cleanup_email(email)
 

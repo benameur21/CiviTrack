@@ -15,6 +15,12 @@ def test_detect_language_arabic():
     assert detect_language("لا توجد إنارة عمومية في شارعنا منذ ثلاثة أيام") == "ar"
 
 
+def test_detect_language_darja():
+    assert detect_language("ya jemaa m famech leau le dhaw f kalaa sghira soussa aaychekom") == "darja"
+    assert detect_language("raw ma famech dhwaw f Avenue de la République men 4 ayem 9bal ma ysir mochkel") == "darja"
+    assert detect_language("m fehmtech yakhi elwaktech 7al parking f bled arbii soussa keka kodem beb el gharbii") == "darja"
+
+
 def test_extract_location_street_and_zip():
     loc = extract_location_rules("Major water leak on Oakwood Avenue near 11201.")
     assert loc is not None
