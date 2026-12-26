@@ -182,14 +182,63 @@ def save_plots(comparison: list[dict], free_text_results: dict[str, dict], categ
     print(f"Saved comparison chart to {out_path}")
 
 
+def save_confusion_matrices(
+    y_true: list[int],
+    model_preds: dict[str, list[int]],
+    categories: list[str],
+) -> None:
+    if not model_preds:
+        return
+    try:
+        import matplotlib.pyplot as plt
+        import seaborn as sns
+    except ImportError:
+        print("[!] matplotlib/seaborn not installed — skipping confusion matrices.")
+        return
+
+    n = len(model_preds)
+    fig, axes = plt.subplots(1, n, figsize=(5.8 * n, 5.2))
+    if n == 1:
+        axes = [axes]
+
+    short_labels = [c.replace(" & ", "/\n") for c in categories]
+    for ax, (name, y_pred) in zip(axes, model_preds.items()):
+        cm = confusion_matrix(y_true, y_pred, labels=list(range(len(categories))))
+        sns.heatmap(
+            cm,
+            annot=True,
+            fmt="d",
+            cmap="Blues",
+            cbar=False,
+            xticklabels=short_labels,
+            yticklabels=short_labels,
+            ax=ax,
+        )
+        ax.set_title(name, fontsize=11)
+        ax.set_xlabel("Predicted")
+        ax.set_ylabel("Actual")
+        ax.tick_params(axis="x", rotation=40, labelsize=7.5)
+        ax.tick_params(axis="y", rotation=0, labelsize=7.5)
+
+    plt.suptitle("Confusion Matrices — NYC 311 Test Split", fontsize=13, y=1.02)
+    plt.tight_layout()
+    out_path = OUT_DIR / "confusion_matrices.png"
+    plt.savefig(out_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved confusion matrices chart to {out_path}")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     meta = json.loads(LABEL_MAP_PATH.read_text(encoding="utf-8"))
     categories: list[str] = meta["categories"]
     id2label = {int(k): v for k, v in meta["id2label"].items()}
+    label2id = {k: int(v) for k, v in meta["label2id"].items()}
 
     train_df = pd.read_csv(PROCESSED_DIR / "train.csv")
     test_df = pd.read_csv(PROCESSED_DIR / "test.csv")
+    test_texts = test_df["text"].fillna("").astype(str).tolist()
+    y_test_true = test_df["label"].astype(int).tolist()
 
     overlap_info = check_template_overlap(train_df, test_df)
 
@@ -204,6 +253,25 @@ def main() -> None:
         comparison.append(json.loads(bilstm_metrics_path.read_text(encoding="utf-8")))
     if distil_metrics_path.exists():
         comparison.append(json.loads(distil_metrics_path.read_text(encoding="utf-8")))
+
+    # Generate test-split predictions for confusion matrices
+    cm_preds: dict[str, list[int]] = {}
+    if (ARTIFACTS_DIR / "baseline" / "tfidf_logreg.joblib").exists():
+        pipe = joblib.load(ARTIFACTS_DIR / "baseline" / "tfidf_logreg.joblib")
+        cm_preds["TF-IDF + LogReg"] = [int(i) for i in pipe.predict(test_texts)]
+    if (ARTIFACTS_DIR / "bilstm" / "model.pt").exists():
+        preds_lbl = predict_bilstm(test_texts, ARTIFACTS_DIR / "bilstm", categories)
+        cm_preds["BiLSTM"] = [label2id[lbl] for lbl in preds_lbl]
+    if (ARTIFACTS_DIR / "distilbert" / "config.json").exists():
+        # Batch predict DistilBERT to keep memory low
+        batch_preds: list[int] = []
+        bs = 128
+        for i in range(0, len(test_texts), bs):
+            preds_lbl = predict_distilbert(test_texts[i : i + bs], ARTIFACTS_DIR / "distilbert", id2label)
+            batch_preds.extend(label2id[lbl] for lbl in preds_lbl)
+        cm_preds["DistilBERT"] = batch_preds
+
+    save_confusion_matrices(y_test_true, cm_preds, categories)
 
     # Free-text generalization benchmark
     ft_texts = [t for t, _ in FREE_TEXT_BENCHMARK]
