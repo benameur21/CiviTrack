@@ -1,12 +1,23 @@
-# CiviTrack — Intelligent Citizen Complaint Routing & Prioritization
+# 🏛️ CiviTrack — Intelligent Citizen Complaint Routing & Prioritization
 
-**CiviTrack** is a full-stack applied NLP system that automatically analyzes natural-language citizen complaints (English, French, and Arabic), classifies the issue, estimates urgency with an explainable rationale, extracts locations, retrieves similar historical complaints, and routes each case to the appropriate municipal department.
+**CiviTrack** is a full-stack applied NLP platform that analyzes natural-language citizen complaints (**English, French, Arabic, and Tunisian Derja / Arabizi**), recommends a municipal category and department, scores urgency with an explainable rationale, extracts or pins locations on an interactive map, retrieves similar historical complaints, and maintains a real administrative audit trail.
 
-> Built on a **100% real NYC 311 Service Requests** dataset (24,000 complaints across 8 categories), studying **tokenization** (Word vs. WordPiece) and **sequential modeling** (`TF-IDF` baseline vs. `BiLSTM` vs. fine-tuned `DistilBERT`), extended with **multilingual FAISS-RAG retrieval** and **Groq LLM** reasoning.
+> 📊 Built on a **100% real NYC 311 Service Requests** historical benchmark (24,000 complaints across 8 categories — clearly distinguished from live local municipal reports), comparing **tokenization** (Word vs. WordPiece) and **sequential modeling** (`TF-IDF` baseline vs. `BiLSTM` vs. fine-tuned `DistilBERT` + language-routed `XLM-RoBERTa`), enhanced with **multilingual FAISS-RAG retrieval** and **Groq LLM** reasoning.
 
 ---
 
-## Architecture
+## ✨ Key Features
+
+- 🌐 **Multilingual & RTL UI:** Full **EN / FR / AR** interface with RTL layout support, plus **Tunisian Derja / Arabizi** detection.
+- 📝 **Complete Citizen Submission:** Free-text description, structured address, **interactive Leaflet / OpenStreetMap pin picker**, optional category override, photo upload (`PNG`/`JPG`/`WEBP`, max 5 MB), live language preview, and inline confirmation.
+- 📍 **Admin Geographic Intelligence Map:** Category-coded & priority-sized markers (pulsing ring for `Critical`), density heatmap (`leaflet.heat`), neighborhood/department/priority filters, and clickable **Geographic Hotspots**.
+- 🔔 **Notification Center & Detailed Tracking:** Real-time unread bell badge with targeted citizen notifications per changed field (status, expected date, staff response, resolution description, after-resolution photo), plus a 4-step progress stepper and **before/after photos**.
+- 🧾 **Real Audit Trail:** Timestamped `audit_logs` table recording submission and every staff override, displayed directly in the complaint Detail Drawer.
+- 🔒 **Production-Minded Security:** `bcrypt` salted hashing, `HS256` JWT in **`HttpOnly; SameSite=Lax` cookies**, sentinel `protect` / `require_admin` guards, `RateLimitMiddleware` (`429 + Retry-After`), `Content-Security-Policy` headers, auth-protected uploads, and fail-fast prod secret validation.
+
+---
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
@@ -21,7 +32,7 @@ flowchart LR
 
 ---
 
-## 1. Execution Instructions
+## 🚀 1. Execution Instructions
 
 ### Prerequisites
 - **Python 3.12** (64-bit recommended for prebuilt Windows wheels)
@@ -96,7 +107,7 @@ Web app: `http://localhost:5173`
 
 ---
 
-## 2. Dependencies & Versions
+## 📦 2. Dependencies & Versions
 
 ### ML / NLP (`ml/requirements.txt`)
 | Package | Version Constraint | Purpose |
@@ -142,7 +153,7 @@ Web app: `http://localhost:5173`
 
 ---
 
-## 3. Dataset Acquisition
+## 📊 3. Dataset Acquisition
 
 - **Source:** Official **NYC 311 Service Requests** (NYC Open Data Socrata API)
   - Endpoint: `https://data.cityofnewyork.us/resource/erm2-nwe9.json` (public, no API key required)
@@ -155,7 +166,7 @@ Web app: `http://localhost:5173`
 
 ---
 
-## 4. Reproducibility Configuration
+## 🔁 4. Reproducibility Configuration
 
 ### Random Seeds
 | Script | Seed(s) Fixed | Scope |
@@ -189,7 +200,7 @@ Web app: `http://localhost:5173`
 
 ---
 
-## 5. Reported Benchmark Results
+## 📈 5. Reported Benchmark Results
 
 Measured on the stratified NYC 311 test split (`3,600` complaints, RTX 5060 CUDA, `2026-12-25`):
 
@@ -204,18 +215,25 @@ Measured on the stratified NYC 311 test split (`3,600` complaints, RTX 5060 CUDA
 
 ---
 
-## 6. Security & Project Structure
+## 🔒 6. Security & Project Structure
 
 - **Auth:** `bcrypt` salted password hashing, stateless `HS256` JWT tokens (`7`-day TTL), sentinel `protect` / `require_admin` dependencies, `AuthMiddleware`, and `SecurityHeadersMiddleware`.
 - **Do not commit:** `.env`, `backend/complaints.db`, `ml/data/`, `ml/artifacts/` (all listed in `.gitignore`). Set a strong random `AUTH_SECRET_KEY` before deploying beyond local development.
 
 ```text
 citizen-complaint-nlp/
-├── ml/                     # Data prep, tokenization study, TF-IDF/BiLSTM/DistilBERT, eval, FAISS, hybrid pipeline
-├── backend/app/            # FastAPI routes, SQLAlchemy DB, bcrypt/JWT auth, security middleware
-├── frontend/src/           # React + Vite CiviTrack UI (Landing, Citizen Portal, Admin Console, Light/Dark mode)
-├── tests/                  # Offline pytest suite (NLP helpers, bcrypt/JWT, API RBAC)
+├── ml/                     # Data prep, tokenization study, TF-IDF/BiLSTM/DistilBERT/XLM-R, eval, FAISS, hybrid pipeline
+├── backend/app/            # FastAPI routes, SQLAlchemy DB, bcrypt/JWT HttpOnly auth, audit logs, notifications, rate limit & CSP
+├── frontend/src/           # React + Vite CiviTrack UI (EN/FR/AR+RTL, Light/Dark, Map Picker, Admin Geo Map, Notifications)
+├── tests/                  # Offline pytest suite (NLP helpers, Derja, location flags, bcrypt/JWT, RBAC, audit logs)
 ├── requirements-dev.txt    # pytest & httpx
 ├── .env.example            # Environment variable template
 └── README.md
 ```
+
+---
+
+## 👩‍💻 Author
+
+**Islem Ben Ameur**  
+*Data Science & AI Engineer*
