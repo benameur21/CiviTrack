@@ -29,6 +29,7 @@ import pandas as pd
 ARTIFACTS_DIR = Path("ml/artifacts")
 LABEL_MAP_PATH = ARTIFACTS_DIR / "label_map.json"
 DISTILBERT_DIR = ARTIFACTS_DIR / "distilbert"
+XLMR_DIR = ARTIFACTS_DIR / "xlmr"
 BASELINE_PATH = ARTIFACTS_DIR / "baseline" / "tfidf_logreg.joblib"
 FAISS_DIR = ARTIFACTS_DIR / "faiss"
 
@@ -131,7 +132,19 @@ HIGH_KEYWORDS = [
     "flooding", "falling", "broken signal", "stuck on red", "wheelchair", "school",
     "hospital", "playground", "mold", "no heating", "no hot water", "brown water",
 ]
-FRENCH_HINTS = {"le", "la", "les", "des", "une", "dans", "pour", "pas", "rue", "lumière", "panne", "eau"}
+FRENCH_HINTS = {"le", "la", "les", "des", "une", "dans", "pour", "pas", "rue", "lumière", "panne", "eau", "depuis", "près", "avec", "nous", "vous", "plus", "est"}
+DARJA_HINTS = {
+    "jemaa", "jma3a", "famech", "mafamech", "dhaw", "dhwaw", "aaychekom", "3aychek",
+    "aaychek", "al9awou", "dharouri", "tsall7ouh", "mochkel", "mochkla", "ayem",
+    "barcha", "barsha", "yezzi", "tawwa", "tawa", "nheb", "bech", "chare3", "chare",
+    "raw", "ma", "kima", "wallah", "khater", "5ater", "9bal", "3la", "w", "f", "fi",
+    "sghira", "kbira", "blassa", "ziyeda", "mouch", "mch", "ken", "lli", "hedha", "haka",
+    "fehmtech", "yakhi", "ya5i", "wa9tech", "elwaktech", "waktech", "7al", "bled",
+    "arbi", "arbii", "kodem", "9odem", "beb", "gharbi", "gharbii", "keka", "soussa",
+    "sfax", "monastir", "tounes", "chbik", "chnia", "win", "haw", "zah", "brabi",
+    "yar7am", "yesser", "famma", "mte3", "ta3", "el",
+}
+ARABIZI_TOKEN_RE = re.compile(r"\b[a-zA-Z]+[235789][a-zA-Z0-9]*\b|\b[235789][a-zA-Z]+\b")
 
 
 def load_dotenv_simple(env_path: Path = Path(".env")) -> None:
@@ -153,7 +166,10 @@ def load_dotenv_simple(env_path: Path = Path(".env")) -> None:
 def detect_language(text: str) -> str:
     if ARABIC_REGEX.search(text):
         return "ar"
-    words = set(re.findall(r"[a-zA-ZÀ-ÿ]+", text.lower()))
+    words = set(re.findall(r"[a-zA-Z0-9À-ÿ]+", text.lower()))
+    darja_score = len(words & DARJA_HINTS) + len(ARABIZI_TOKEN_RE.findall(text))
+    if darja_score >= 2:
+        return "darja"
     if len(words & FRENCH_HINTS) >= 2:
         return "fr"
     return "en"
@@ -216,6 +232,9 @@ class ComplaintAnalyzer:
         self._tokenizer = None
         self._classifier = None
         self._classifier_kind = "none"
+        self._multi_tokenizer = None
+        self._multi_classifier = None
+        self._multi_kind = "none"
         self._embedder = None
         self._faiss_index = None
         self._faiss_meta: pd.DataFrame | None = None
@@ -224,9 +243,24 @@ class ComplaintAnalyzer:
         self.use_groq = use_groq
 
         self._load_classifier()
+        self._load_multilingual_classifier()
         self._load_faiss()
         if self.use_groq:
             self._load_groq()
+
+    def _load_multilingual_classifier(self) -> None:
+        if (XLMR_DIR / "config.json").exists():
+            try:
+                import torch
+                from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+                self._device = getattr(self, "_device", torch.device("cuda" if torch.cuda.is_available() else "cpu"))
+                self._multi_tokenizer = AutoTokenizer.from_pretrained(XLMR_DIR)
+                self._multi_classifier = AutoModelForSequenceClassification.from_pretrained(XLMR_DIR).to(self._device)
+                self._multi_classifier.eval()
+                self._multi_kind = "xlm-roberta"
+            except Exception as exc:
+                print(f"[!] Could not load XLM-RoBERTa ({exc}); using DistilBERT + FAISS-RAG fallback.")
 
     def _load_classifier(self) -> None:
         if (DISTILBERT_DIR / "config.json").exists():
@@ -275,7 +309,20 @@ class ComplaintAnalyzer:
         except ImportError:
             print("[!] `groq` package not installed. Run: python -m pip install groq python-dotenv")
 
-    def classify(self, text: str) -> tuple[str, float]:
+    def classify(self, text: str, language: str = "en") -> tuple[str, float, str]:
+        # Language-routed dual model: FR / AR / Derja -> XLM-RoBERTa (when trained)
+        if language in {"fr", "ar", "darja"} and self._multi_kind == "xlm-roberta":
+            import torch
+            enc = self._multi_tokenizer(
+                text, truncation=True, padding=True, max_length=64, return_tensors="pt"
+            )
+            enc = {k: v.to(self._device) for k, v in enc.items()}
+            with torch.no_grad():
+                probs = torch.softmax(self._multi_classifier(**enc).logits[0], dim=-1)
+                idx = int(probs.argmax().item())
+                conf = float(probs[idx].item())
+            return self.id2label[idx], round(conf, 4), self._multi_kind
+
         if self._classifier_kind == "distilbert":
             import torch
             enc = self._tokenizer(
@@ -286,14 +333,14 @@ class ComplaintAnalyzer:
                 probs = torch.softmax(self._classifier(**enc).logits[0], dim=-1)
                 idx = int(probs.argmax().item())
                 conf = float(probs[idx].item())
-            return self.id2label[idx], round(conf, 4)
+            return self.id2label[idx], round(conf, 4), self._classifier_kind
 
         if self._classifier_kind == "tfidf_logreg":
             probs = self._classifier.predict_proba([text])[0]
             idx = int(np.argmax(probs))
-            return self.id2label[idx], round(float(probs[idx]), 4)
+            return self.id2label[idx], round(float(probs[idx]), 4), self._classifier_kind
 
-        return "Roads & sidewalks", 0.0
+        return "Roads & sidewalks", 0.0, "none"
 
     def find_similar(self, text: str, top_k: int = 5, threshold: float = 0.50) -> dict[str, Any]:
         if self._faiss_index is None or self._embedder is None or self._faiss_meta is None:
@@ -392,13 +439,13 @@ class ComplaintAnalyzer:
     def analyze(self, text: str) -> dict[str, Any]:
         cleaned = " ".join(text.strip().split())
         language = detect_language(cleaned)
-        local_cat, local_conf = self.classify(cleaned)
+        local_cat, local_conf, used_model = self.classify(cleaned, language=language)
         similar = self.find_similar(cleaned)
         rule_priority, rule_reason = score_priority_rules(cleaned, similar["count"])
         regex_location = extract_location_rules(cleaned)
 
-        # Hybrid KNN vote from FAISS top matches when DistilBERT confidence is low
-        # (fixes out-of-distribution free-text complaints & non-English inputs!)
+        # Hybrid KNN vote from FAISS top matches when classifier confidence is low
+        # (or when non-English input doesn't have the dedicated XLM-RoBERTa checkpoint loaded yet)
         faiss_vote_category: str | None = None
         if similar["top_matches"]:
             from collections import Counter
@@ -407,10 +454,11 @@ class ComplaintAnalyzer:
                 faiss_vote_category = votes.most_common(1)[0][0]
 
         fused_category = local_cat
-        category_source = self._classifier_kind
-        if faiss_vote_category and (language != "en" or local_conf < 0.70):
+        category_source = used_model
+        needs_rag_vote = local_conf < 0.70 or (language != "en" and used_model != "xlm-roberta")
+        if faiss_vote_category and needs_rag_vote:
             fused_category = faiss_vote_category
-            category_source = f"faiss_rag_fallback (classifier_conf={local_conf})"
+            category_source = f"faiss_rag_fallback ({used_model}_conf={local_conf})"
 
         groq_result = self._refine_with_groq(
             text=cleaned,
@@ -460,7 +508,8 @@ class ComplaintAnalyzer:
             "similar_complaints": similar,
             "suggested_action": suggested_action,
             "engine": {
-                "classifier": self._classifier_kind,
+                "classifier": used_model,
+                "multilingual_ready": self._multi_kind == "xlm-roberta",
                 "faiss_enabled": self._faiss_index is not None,
                 "groq_used": llm_used,
                 "groq_model": self.groq_model if llm_used else None,
