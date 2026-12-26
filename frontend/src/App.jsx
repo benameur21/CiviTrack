@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertIcon,
   ArrowRightIcon,
+  BellIcon,
   BuildingIcon,
+  CameraIcon,
   ChartIcon,
   CheckCircleIcon,
   ClockIcon,
@@ -15,6 +17,7 @@ import {
   LockIcon,
   LogoIcon,
   LogoutIcon,
+  MapIcon,
   MapPinIcon,
   MenuIcon,
   MessageIcon,
@@ -27,31 +30,72 @@ import {
   SparklesIcon,
   SunIcon,
   TagIcon,
+  TrashIcon,
 } from './components/Icons.jsx'
 
-const TOKEN_KEY = 'ccnlp_token'
+import { TRANSLATIONS } from './i18n.js'
+import LocationMapPicker from './components/LocationMapPicker.jsx'
+import AdminGeoMap from './components/AdminGeoMap.jsx'
+
+const CATEGORIES = [
+  'Public lighting',
+  'Roads & sidewalks',
+  'Waste & sanitation',
+  'Water & plumbing',
+  'Noise',
+  'Heating & housing',
+  'Parking & traffic',
+  'Parks & trees',
+]
+
+function previewLanguage(txt) {
+  if (!txt || !txt.trim()) return '—'
+  if (/[\u0600-\u06FF]/.test(txt)) return 'AR'
+  const low = txt.toLowerCase()
+  const words = new Set(low.match(/[a-z0-9à-ÿ]+/g) || [])
+  const darja = [
+    'jemaa', 'jma3a', 'famech', 'mafamech', 'dhaw', 'dhwaw', 'aaychekom', '3aychek',
+    'al9awou', 'dharouri', 'tsall7ouh', 'mochkel', 'mochkla', 'ayem', 'barcha', 'barsha',
+    'raw', '9bal', '3la', 'yezzi', 'tawwa', 'nheb', 'bech', 'wallah', 'khater', '5ater',
+    'sghira', 'kbira', 'mouch', 'mch', 'hedha', 'haka', 'fehmtech', 'yakhi', 'ya5i',
+    'wa9tech', 'elwaktech', 'waktech', '7al', 'bled', 'arbi', 'arbii', 'kodem', '9odem',
+    'beb', 'gharbi', 'gharbii', 'keka', 'soussa', 'sfax', 'monastir', 'tounes', 'chbik',
+    'chnia', 'win', 'brabi', 'famma', 'mte3', 'ta3', 'f', 'fi', 'el',
+  ]
+  const arabiziHits = (txt.match(/\b[a-zA-Z]+[235789][a-zA-Z0-9]*\b|\b[235789][a-zA-Z]+\b/g) || []).length
+  if (darja.filter((w) => words.has(w)).length + arabiziHits >= 2) return 'DARJA'
+  const fr = ['le', 'la', 'les', 'des', 'une', 'dans', 'pour', 'pas', 'rue', 'depuis', 'près', 'avec', 'éclairage']
+  if (fr.filter((w) => words.has(w)).length >= 2) return 'FR'
+  return 'EN'
+}
+
 const THEME_KEY = 'civitrack_theme'
+const LANG_KEY = 'civitrack_lang'
 
 const EXAMPLES = [
   {
-    lang: 'EN',
-    label: 'Public lighting',
-    text: "There's been no public lighting in our street for three days, and it is becoming dangerous at night.",
-  },
-  {
-    lang: 'EN',
-    label: 'Water leak + street',
-    text: 'Major water pipe leak flooding the basement on Oakwood Avenue, ZIP 11201.',
-  },
-  {
     lang: 'FR',
-    label: 'Éclairage public',
-    text: "Il n'y a plus d'éclairage public dans la Avenue Habib Bourguiba depuis 3 jours et c'est dangereux la nuit.",
+    label: 'Sousse · Éclairage public',
+    location: 'Avenue Habib Bourguiba, Sousse',
+    text: "Il n'y a plus d'éclairage public sur l'Avenue Habib Bourguiba à Sousse depuis 3 jours et c'est dangereux la nuit.",
   },
   {
     lang: 'AR',
-    label: 'إنارة عمومية',
-    text: 'لا توجد إنارة عمومية في شارعنا منذ ثلاثة أيام والوضع خطير ليلاً',
+    label: 'صفاقس · تسرب مياه',
+    location: 'طريق قرمدة، صفاقس',
+    text: 'يوجد تسرب كبير للمياه في طريق قرمدة بصفاقس منذ يومين والطريق أصبحت مملوءة بالمياه.',
+  },
+  {
+    lang: 'DARJA',
+    label: 'القلعة الصغرى · ضوء وماء',
+    location: 'Kalaa Sghira, Sousse',
+    text: 'ya jemaa raw ma famech dhwaw w la eau f kalaa sghira soussa men 4 ayem aaychekom al9awou solution.',
+  },
+  {
+    lang: 'EN',
+    label: 'Tunis · Pothole',
+    location: 'Rue de Marseille, Tunis',
+    text: 'A deep pothole opened up on Rue de Marseille in Tunis near the school crosswalk three days ago.',
   },
 ]
 
@@ -122,21 +166,19 @@ function formatDate(iso) {
 }
 
 export default function App() {
+  const [uiLang, setUiLang] = useState(() => {
+    const saved = localStorage.getItem(LANG_KEY)
+    return saved === 'fr' || saved === 'ar' || saved === 'en' ? saved : 'en'
+  })
+  const t = TRANSLATIONS[uiLang]
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem(THEME_KEY)
     if (saved === 'light' || saved === 'dark') return saved
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   })
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '')
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    localStorage.setItem(THEME_KEY, theme)
-  }, [theme])
-
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   const [user, setUser] = useState(null)
-  const [authLoading, setAuthLoading] = useState(Boolean(localStorage.getItem(TOKEN_KEY)))
+  const [authLoading, setAuthLoading] = useState(true)
   const [health, setHealth] = useState(null)
   const [toast, setToast] = useState(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -150,11 +192,30 @@ export default function App() {
   const [authError, setAuthError] = useState('')
   const [authSubmitting, setAuthSubmitting] = useState(false)
 
-  // Workspace state
+  // Workspace state (always start empty for both citizen and admin)
   const [tab, setTab] = useState('submit')
-  const [text, setText] = useState(EXAMPLES[0].text)
+  const [text, setText] = useState('')
+  const [providedLocation, setProvidedLocation] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('')
+  const [latitude, setLatitude] = useState(null)
+  const [longitude, setLongitude] = useState(null)
+  const [confirmingSubmit, setConfirmingSubmit] = useState(false)
+  const [imageFile, setImageFile] = useState(null)
+  const [imagePreview, setImagePreview] = useState('')
+  const photoInputRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
+
+  // Notifications
+  const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [notifOpen, setNotifOpen] = useState(false)
+
+  // Admin response form inside drawer
+  const [staffReply, setStaffReply] = useState('')
+  const [resolutionDesc, setResolutionDesc] = useState('')
+  const [expectedDate, setExpectedDate] = useState('')
+  const [savingMeta, setSavingMeta] = useState(false)
 
   const [complaints, setComplaints] = useState([])
   const [allComplaints, setAllComplaints] = useState([])
@@ -162,8 +223,9 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [filterPriority, setFilterPriority] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
-  const [sortBy, setSortBy] = useState('priority')
+  const [sortBy, setSortBy] = useState('newest')
   const [selectedComplaint, setSelectedComplaint] = useState(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
 
   const [analytics, setAnalytics] = useState(null)
 
@@ -191,13 +253,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    localStorage.setItem(THEME_KEY, theme)
+  }, [theme])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('dir', uiLang === 'ar' ? 'rtl' : 'ltr')
+    document.documentElement.setAttribute('lang', uiLang)
+    localStorage.setItem(LANG_KEY, uiLang)
+  }, [uiLang])
+
   const apiFetch = async (url, options = {}) => {
-    const headers = { ...(options.headers || {}) }
-    if (token) headers.Authorization = `Bearer ${token}`
-    const resp = await fetch(url, { ...options, headers })
-    if (resp.status === 401 && token) {
-      localStorage.removeItem(TOKEN_KEY)
-      setToken('')
+    const resp = await fetch(url, {
+      ...options,
+      credentials: 'include',
+    })
+    if (resp.status === 401) {
       setUser(null)
     }
     return resp
@@ -211,11 +283,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!token) {
-      setAuthLoading(false)
-      return
-    }
-    apiFetch('/api/auth/me')
+    fetch('/api/auth/me', { credentials: 'include' })
       .then(async (r) => {
         if (!r.ok) throw new Error('unauthorized')
         const u = await r.json()
@@ -223,12 +291,10 @@ export default function App() {
         setTab((prev) => (prev === 'submit' && (u.role === 'admin' || u.role === 'staff') ? 'dashboard' : prev))
       })
       .catch(() => {
-        localStorage.removeItem(TOKEN_KEY)
-        setToken('')
         setUser(null)
       })
       .finally(() => setAuthLoading(false))
-  }, [token])
+  }, [])
 
   const isStaff = user?.role === 'staff' || user?.role === 'admin'
 
@@ -257,9 +323,44 @@ export default function App() {
     if (r.ok) setAnalytics(await r.json())
   }
 
+  const loadNotifications = async () => {
+    const r = await apiFetch('/api/notifications')
+    if (r.ok) {
+      const data = await r.json()
+      setNotifications(data.items || [])
+      setUnreadCount(data.unread_count || 0)
+    }
+  }
+
+  const markNotifRead = async (notif) => {
+    if (!notif.is_read) {
+      await apiFetch(`/api/notifications/${notif.id}/read`, { method: 'PATCH' })
+      loadNotifications()
+    }
+    if (notif.complaint_id) {
+      const found = allComplaints.find((c) => c.id === notif.complaint_id)
+      if (found) setSelectedComplaint(found)
+      setNotifOpen(false)
+    }
+  }
+
+  const markAllRead = async () => {
+    await apiFetch('/api/notifications/read-all', { method: 'POST' })
+    loadNotifications()
+  }
+
+  useEffect(() => {
+    if (selectedComplaint) {
+      setStaffReply(selectedComplaint.staff_response || '')
+      setResolutionDesc(selectedComplaint.resolution_description || '')
+      setExpectedDate(selectedComplaint.expected_resolution_date || '')
+    }
+  }, [selectedComplaint?.id])
+
   useEffect(() => {
     if (!user) return
     loadComplaints()
+    loadNotifications()
     if (isStaff && tab === 'analytics') loadAnalytics()
   }, [user, tab, filterPriority, filterStatus, sortBy, search])
 
@@ -287,6 +388,7 @@ export default function App() {
       const r = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(body),
       })
       const data = await r.json()
@@ -294,8 +396,6 @@ export default function App() {
         setAuthError(data.detail || 'Authentication failed')
         return
       }
-      localStorage.setItem(TOKEN_KEY, data.access_token)
-      setToken(data.access_token)
       setUser(data.user)
       setAuthOpen(false)
       setAuthPassword('')
@@ -308,10 +408,18 @@ export default function App() {
     }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem(TOKEN_KEY)
-    setToken('')
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {})
     setUser(null)
+    setText('')
+    setProvidedLocation('')
+    setSelectedCategory('')
+    setLatitude(null)
+    setLongitude(null)
+    setConfirmingSubmit(false)
+    setImageFile(null)
+    setImagePreview('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
     setResult(null)
     setComplaints([])
     setAllComplaints([])
@@ -320,25 +428,104 @@ export default function App() {
     notify('Signed out of CiviTrack')
   }
 
-  const handleAnalyze = async (e) => {
+  const removeSelectedPhoto = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setImageFile(null)
+    setImagePreview('')
+    if (photoInputRef.current) photoInputRef.current.value = ''
+  }
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) {
+      setImageFile(null)
+      setImagePreview('')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      notify('Image exceeds 5 MB limit', 'error')
+      return
+    }
+    setImageFile(file)
+    setImagePreview(URL.createObjectURL(file))
+  }
+
+  const handleRequestConfirm = (e) => {
     e.preventDefault()
     if (!text.trim()) return
+    setConfirmingSubmit(true)
+  }
+
+  const handleAnalyze = async () => {
+    if (!text.trim()) return
     setLoading(true)
+    setConfirmingSubmit(false)
     try {
-      const r = await apiFetch('/api/analyze', {
+      const formData = new FormData()
+      formData.append('text', text)
+      if (providedLocation.trim()) formData.append('provided_location', providedLocation.trim())
+      if (selectedCategory) formData.append('selected_category', selectedCategory)
+      if (latitude != null && longitude != null) {
+        formData.append('latitude', String(latitude))
+        formData.append('longitude', String(longitude))
+      }
+      if (imageFile) formData.append('image', imageFile)
+
+      const r = await apiFetch('/api/complaints/submit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: formData,
       })
       const data = await r.json()
       if (!r.ok) throw new Error(data.detail || `Error ${r.status}`)
       setResult(data)
+      setText('')
+      setProvidedLocation('')
+      removeSelectedPhoto()
+      setLatitude(null)
+      setLongitude(null)
+      setSelectedCategory('')
       loadComplaints()
-      notify(`Complaint #${data.id} routed to ${data.responsible_department}`)
+      loadNotifications()
+      notify(`Complaint #${data.id} submitted with AI recommendation`)
     } catch (err) {
       notify(err.message || 'Analysis failed', 'error')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleSaveStaffDetails = async () => {
+    if (!selectedComplaint) return
+    setSavingMeta(true)
+    try {
+      await updateComplaint(selectedComplaint.id, {
+        staff_response: staffReply,
+        resolution_description: resolutionDesc,
+        expected_resolution_date: expectedDate || null,
+      })
+      loadNotifications()
+    } finally {
+      setSavingMeta(false)
+    }
+  }
+
+  const handleUploadAfterPhoto = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file || !selectedComplaint) return
+    const fd = new FormData()
+    fd.append('image', file)
+    const r = await apiFetch(`/api/complaints/${selectedComplaint.id}/after-photo`, {
+      method: 'POST',
+      body: fd,
+    })
+    if (r.ok) {
+      const updated = await r.json()
+      setSelectedComplaint(updated)
+      loadComplaints()
+      loadNotifications()
+      notify(`After-resolution photo uploaded for #${selectedComplaint.id}`)
+    } else {
+      notify('Could not upload resolution photo', 'error')
     }
   }
 
@@ -359,11 +546,25 @@ export default function App() {
     }
   }
 
+  const deleteComplaint = async (id) => {
+    const r = await apiFetch(`/api/complaints/${id}`, { method: 'DELETE' })
+    setConfirmDeleteId(null)
+    if (r.ok) {
+      notify(`Deleted complaint #${id}`)
+      if (selectedComplaint?.id === id) setSelectedComplaint(null)
+      if (result?.id === id) setResult(null)
+      loadComplaints()
+    } else {
+      const data = await r.json().catch(() => ({}))
+      notify(data.detail || 'Could not delete complaint', 'error')
+    }
+  }
+
   const resetFilters = () => {
     setSearch('')
     setFilterPriority('')
     setFilterStatus('')
-    setSortBy('priority')
+    setSortBy('newest')
   }
 
   const hasFilters = Boolean(search || filterPriority || filterStatus)
@@ -400,9 +601,21 @@ export default function App() {
               </div>
             </a>
             <div className="nav-links">
-              <a className="nav-link hide-sm" href="#how-it-works">How It Works</a>
-              <a className="nav-link hide-sm" href="#architecture">Architecture</a>
-              <button className="nav-link" onClick={() => openAuth('login')}>Sign In</button>
+              <a className="nav-link hide-sm" href="#how-it-works">{t.howItWorksNav}</a>
+              <a className="nav-link hide-sm" href="#architecture">{t.architectureNav}</a>
+              <div className="lang-switch on-dark" role="group" aria-label="Language">
+                {['en', 'fr', 'ar'].map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className={uiLang === code ? 'active' : ''}
+                    onClick={() => setUiLang(code)}
+                  >
+                    {code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <button className="nav-link" onClick={() => openAuth('login')}>{t.signIn}</button>
               <button
                 className="theme-toggle on-dark"
                 onClick={toggleTheme}
@@ -412,7 +625,7 @@ export default function App() {
                 {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
               </button>
               <button className="btn-teal sm" onClick={() => openAuth('register')}>
-                Get Started
+                {t.getStarted}
                 <ArrowRightIcon size={15} />
               </button>
             </div>
@@ -425,31 +638,27 @@ export default function App() {
             <div className="fade-up">
               <div className="hero-eyebrow">
                 <span className="hero-dot" />
-                AI-Assisted Municipal Triage
+                {t.heroEyebrow}
               </div>
               <h1 className="hero-title">
-                Intelligent Citizen Complaint{' '}
-                <span className="accent">Routing &amp; Prioritization</span>
+                {t.heroTitleStart}
+                <span className="accent">{t.heroTitleAccent}</span>
               </h1>
-              <p className="hero-desc">
-                CiviTrack helps public administrations read, classify, prioritize, locate, and
-                route natural-language citizen complaints transparently — with human verification
-                and full audit trails at every step.
-              </p>
+              <p className="hero-desc">{t.heroDesc}</p>
               <div className="hero-ctas">
                 <button className="btn-teal lg" onClick={() => openAuth('register')}>
-                  Submit a Complaint
+                  {t.submitCta}
                   <ArrowRightIcon size={17} />
                 </button>
                 <button className="btn-outline-light" onClick={() => openAuth('login')}>
                   <LockIcon size={16} />
-                  Staff Triage Sign In
+                  {t.staffSignIn}
                 </button>
               </div>
               <div className="trust-strip">
-                <span className="trust-item"><LayersIcon size={15} /> 24,000 real NYC 311 records</span>
-                <span className="trust-item"><GlobeIcon size={15} /> English · French · Arabic</span>
-                <span className="trust-item"><ShieldCheckIcon size={15} /> JWT + bcrypt secured</span>
+                <span className="trust-item"><LayersIcon size={15} /> {t.trustBenchmark}</span>
+                <span className="trust-item"><GlobeIcon size={15} /> {t.trustLangs}</span>
+                <span className="trust-item"><ShieldCheckIcon size={15} /> {t.trustSecurity}</span>
               </div>
             </div>
 
@@ -457,38 +666,34 @@ export default function App() {
               <div className="example-head">
                 <span className="example-eyebrow">
                   <span className="live-dot" />
-                  Live Example Analysis
+                  {t.liveExample}
                 </span>
                 <span className="priority-pill-hero">
                   <AlertIcon size={13} />
-                  High Priority
+                  {t.highPriority}
                 </span>
               </div>
-              <div className="example-quote">
-                “There has been no public lighting in our street for three days, and it is becoming dangerous at night.”
-              </div>
+              <div className="example-quote">{t.exampleQuote}</div>
               <div className="example-grid">
                 <div className="mini-card">
-                  <div className="mini-label"><TagIcon size={12} /> Predicted Category</div>
+                  <div className="mini-label"><TagIcon size={12} /> {t.predictedCat}</div>
                   <div className="mini-val">Public Lighting</div>
                 </div>
                 <div className="mini-card teal">
-                  <div className="mini-label"><BuildingIcon size={12} /> Recommended Dept.</div>
+                  <div className="mini-label"><BuildingIcon size={12} /> {t.recommendedDept}</div>
                   <div className="mini-val">Municipal Services</div>
                 </div>
               </div>
               <div className="example-meta-row">
-                <span className="meta-chip"><CopyCheckIcon size={12} /> 12 related complaints</span>
-                <span className="meta-chip"><MapPinIcon size={12} /> Auto location extraction</span>
+                <span className="meta-chip"><MapPinIcon size={12} /> Avenue Habib Bourguiba, Sousse</span>
+                <span className="meta-chip"><CopyCheckIcon size={12} /> 12 benchmark matches</span>
               </div>
               <div className="example-action">
-                <span className="mini-label"><SparklesIcon size={12} /> Suggested Action</span>
-                <strong>
-                  Inspection and maintenance — prioritize urgent night-time lighting restoration.
-                </strong>
+                <span className="mini-label"><SparklesIcon size={12} /> {t.suggestedAction}</span>
+                <strong>{t.exampleActionText}</strong>
               </div>
               <div className="example-rationale">
-                <strong>Rationale:</strong> Lighting failure has continued for several days and creates a potential safety concern. AI predictions are assistive recommendations verified by municipal staff.
+                <strong>{t.exampleRationaleLabel}</strong> {t.exampleRationale}
               </div>
             </div>
           </div>
@@ -496,14 +701,17 @@ export default function App() {
 
         <section className="how-section" id="how-it-works">
           <div className="section-head">
-            <span className="section-eyebrow">Four-Stage Pipeline</span>
-            <h2>How CiviTrack Works</h2>
-            <p>
-              From natural-language submission to audited municipal resolution in four transparent stages.
-            </p>
+            <span className="section-eyebrow">{t.howEyebrow}</span>
+            <h2>{t.howTitle}</h2>
+            <p>{t.howSubtitle}</p>
           </div>
           <div className="stages-grid">
-            {STAGES.map((stage) => {
+            {[
+              { num: '01', icon: MessageIcon, title: t.s1Title, desc: t.s1Desc, tag: 'EN · FR · AR · Derja' },
+              { num: '02', icon: LayersIcon, title: t.s2Title, desc: t.s2Desc, tag: 'DistilBERT + FAISS-RAG' },
+              { num: '03', icon: SparklesIcon, title: t.s3Title, desc: t.s3Desc, tag: 'Rules + Groq LLM' },
+              { num: '04', icon: ShieldCheckIcon, title: t.s4Title, desc: t.s4Desc, tag: 'Real Audit Log' },
+            ].map((stage) => {
               const Icon = stage.icon
               return (
                 <div className="stage-card" key={stage.num}>
@@ -650,18 +858,20 @@ export default function App() {
   /* ===================== AUTHENTICATED WORKSPACE ===================== */
   const pageMeta = {
     submit: {
-      title: isStaff ? 'Analyze Complaint' : 'Submit a Complaint',
-      subtitle: 'Automatic EN / FR / AR detection, classification, urgency scoring & routing',
+      title: isStaff ? t.navAnalyze : t.navSubmit,
+      subtitle: t.pageAnalyzeSub,
     },
     dashboard: {
-      title: isStaff ? 'Municipal Triage Queue' : 'My Submitted Complaints',
-      subtitle: isStaff
-        ? 'Review AI-assisted priorities, filter hotspots, and update resolution statuses'
-        : 'Track the real-time resolution progress of every issue you have reported',
+      title: isStaff ? t.navTriageQueue : t.navMyComplaints,
+      subtitle: isStaff ? t.pageDashboardSubStaff : t.pageDashboardSubCitizen,
     },
     analytics: {
-      title: 'Analytics & Model Benchmarks',
-      subtitle: 'Live operational distribution and offline NLP evaluation metrics',
+      title: t.navAnalytics,
+      subtitle: t.pageAnalyticsSub,
+    },
+    map: {
+      title: t.navGeoMap,
+      subtitle: t.pageGeoMapSub,
     },
   }[tab]
 
@@ -675,7 +885,7 @@ export default function App() {
             <div className="brand-mark"><LogoIcon size={19} /></div>
             <div>
               <div className="brand-name">CiviTrack</div>
-              <div className="brand-sub">{isStaff ? 'Operations Console' : 'Citizen Portal'}</div>
+              <div className="brand-sub">{isStaff ? t.opsConsole : t.citizenPortal}</div>
             </div>
           </div>
           <button className="sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation">
@@ -684,10 +894,10 @@ export default function App() {
         </div>
 
         <div className="sidebar-section">
-          <div className="sidebar-label">Workspace</div>
+          <div className="sidebar-label">{t.navWorkspace}</div>
           {isStaff && (
             <button className={`nav-item ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => goTab('dashboard')}>
-              <span className="nav-item-left"><InboxIcon size={17} /> Triage Queue</span>
+              <span className="nav-item-left"><InboxIcon size={17} /> {t.navTriageQueue}</span>
               {stats.urgent > 0 ? (
                 <span className="nav-count alert">{stats.urgent}</span>
               ) : (
@@ -696,41 +906,46 @@ export default function App() {
             </button>
           )}
           <button className={`nav-item ${tab === 'submit' ? 'active' : ''}`} onClick={() => goTab('submit')}>
-            <span className="nav-item-left"><SendIcon size={17} /> {isStaff ? 'Analyze Complaint' : 'Submit Complaint'}</span>
+            <span className="nav-item-left"><SendIcon size={17} /> {isStaff ? t.navAnalyze : t.navSubmit}</span>
           </button>
           {!isStaff && (
             <button className={`nav-item ${tab === 'dashboard' ? 'active' : ''}`} onClick={() => goTab('dashboard')}>
-              <span className="nav-item-left"><InboxIcon size={17} /> My Complaints</span>
+              <span className="nav-item-left"><InboxIcon size={17} /> {t.navMyComplaints}</span>
               <span className="nav-count">{stats.total}</span>
             </button>
           )}
           {isStaff && (
-            <button className={`nav-item ${tab === 'analytics' ? 'active' : ''}`} onClick={() => goTab('analytics')}>
-              <span className="nav-item-left"><ChartIcon size={17} /> Analytics &amp; Benchmarks</span>
-            </button>
+            <>
+              <button className={`nav-item ${tab === 'map' ? 'active' : ''}`} onClick={() => goTab('map')}>
+                <span className="nav-item-left"><MapIcon size={17} /> {t.navGeoMap}</span>
+              </button>
+              <button className={`nav-item ${tab === 'analytics' ? 'active' : ''}`} onClick={() => goTab('analytics')}>
+                <span className="nav-item-left"><ChartIcon size={17} /> {t.navAnalytics}</span>
+              </button>
+            </>
           )}
         </div>
 
         {isStaff && (
           <div className="sidebar-section">
-            <div className="sidebar-label">NLP Engine Status</div>
+            <div className="sidebar-label">{t.engineStatus}</div>
             <div className="engine-panel">
               <div className="engine-row">
-                <span>Classifier</span>
+                <span>{t.classifierLabel}</span>
                 <span className={`status-dot ${health?.classifier ? '' : 'off'}`}>
-                  {health?.classifier ?? 'offline'}
+                  {health?.classifier ?? t.offline}
                 </span>
               </div>
               <div className="engine-row">
-                <span>FAISS Index</span>
+                <span>{t.faissLabel}</span>
                 <span className={`status-dot ${health?.faiss_enabled ? '' : 'off'}`}>
-                  {health?.faiss_enabled ? 'ready' : 'off'}
+                  {health?.faiss_enabled ? t.ready : t.off}
                 </span>
               </div>
               <div className="engine-row">
-                <span>Groq LLM</span>
+                <span>{t.groqLabel}</span>
                 <span className={`status-dot ${health?.groq_enabled ? '' : 'off'}`}>
-                  {health?.groq_enabled ? 'active' : 'fallback'}
+                  {health?.groq_enabled ? t.active : t.fallback}
                 </span>
               </div>
             </div>
@@ -742,12 +957,12 @@ export default function App() {
             <div className="avatar">{initials(user.full_name)}</div>
             <div className="profile-info">
               <div className="profile-name">{user.full_name}</div>
-              <span className="profile-role">{user.role}</span>
+              <span className="profile-role">{isStaff ? t.roleAdmin : t.roleCitizen}</span>
             </div>
           </div>
           <button className="btn-logout-sidebar" onClick={handleLogout}>
             <LogoutIcon size={15} />
-            Sign Out
+            {t.signOut}
           </button>
         </div>
       </aside>
@@ -764,6 +979,65 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-actions">
+            <div className="notif-wrap">
+              <button
+                type="button"
+                className="notif-btn"
+                onClick={() => { setNotifOpen((o) => !o); loadNotifications() }}
+                aria-label="Notifications"
+                title="Notifications"
+              >
+                <BellIcon size={17} />
+                {unreadCount > 0 && <span className="notif-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+              </button>
+              {notifOpen && (
+                <div className="notif-dropdown">
+                  <div className="notif-head">
+                    <span>Notifications ({unreadCount})</span>
+                    {unreadCount > 0 && (
+                      <button type="button" className="link-btn" onClick={markAllRead}>
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="notif-list">
+                    {notifications.length === 0 ? (
+                      <div className="empty-state" style={{ padding: 24 }}>
+                        <p className="muted" style={{ margin: 0 }}>No notifications yet.</p>
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          type="button"
+                          key={n.id}
+                          className={`notif-item ${n.is_read ? '' : 'unread'}`}
+                          onClick={() => markNotifRead(n)}
+                        >
+                          <div className="notif-item-title">
+                            <span>{n.title}</span>
+                            {!n.is_read && <span className="notif-dot" />}
+                          </div>
+                          <div className="notif-item-msg">{n.message}</div>
+                          <div className="notif-item-time">{formatDate(n.created_at)}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="lang-switch" role="group" aria-label="Language">
+              {['en', 'fr', 'ar'].map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  className={uiLang === code ? 'active' : ''}
+                  onClick={() => setUiLang(code)}
+                >
+                  {code.toUpperCase()}
+                </button>
+              ))}
+            </div>
             <button
               className="theme-toggle"
               onClick={toggleTheme}
@@ -775,13 +1049,13 @@ export default function App() {
             {tab === 'dashboard' && (
               <button className="btn-secondary" onClick={() => loadComplaints(true)} disabled={refreshing}>
                 <RefreshIcon size={15} className={refreshing ? 'spin' : ''} />
-                Refresh
+                {t.refresh}
               </button>
             )}
             {tab !== 'submit' && (
               <button className="btn-teal sm" onClick={() => goTab('submit')}>
                 <PlusIcon size={15} />
-                New Complaint
+                {t.newComplaint}
               </button>
             )}
           </div>
@@ -792,17 +1066,17 @@ export default function App() {
           <section className="kpi-grid fade-up">
             <div className="kpi-card">
               <div>
-                <div className="kpi-lbl">{isStaff ? 'Total Queue' : 'Total Submitted'}</div>
+                <div className="kpi-lbl">{isStaff ? t.kpiTotalQueue : t.kpiTotalSubmitted}</div>
                 <div className="kpi-num">{stats.total}</div>
-                <div className="kpi-sub">All recorded reports</div>
+                <div className="kpi-sub">{t.subAllReports}</div>
               </div>
               <div className="kpi-icon navy"><InboxIcon size={20} /></div>
             </div>
             <div className="kpi-card">
               <div>
-                <div className="kpi-lbl">{isStaff ? 'Open Urgent' : 'Active Cases'}</div>
+                <div className="kpi-lbl">{isStaff ? t.kpiOpenUrgent : t.kpiActiveCases}</div>
                 <div className="kpi-num">{isStaff ? stats.urgent : stats.active}</div>
-                <div className="kpi-sub">{isStaff ? 'High & Critical unresolved' : 'Currently being handled'}</div>
+                <div className="kpi-sub">{isStaff ? t.subUrgent : t.subHandling}</div>
               </div>
               <div className={`kpi-icon ${isStaff ? 'red' : 'amber'}`}>
                 {isStaff ? <AlertIcon size={20} /> : <ClockIcon size={20} />}
@@ -810,17 +1084,17 @@ export default function App() {
             </div>
             <div className="kpi-card">
               <div>
-                <div className="kpi-lbl">Resolved</div>
+                <div className="kpi-lbl">{t.kpiResolved}</div>
                 <div className="kpi-num">{stats.resolved}</div>
-                <div className="kpi-sub">Completed municipal cases</div>
+                <div className="kpi-sub">{t.subCompleted}</div>
               </div>
               <div className="kpi-icon teal"><CheckCircleIcon size={20} /></div>
             </div>
             <div className="kpi-card">
               <div>
-                <div className="kpi-lbl">Resolution Rate</div>
+                <div className="kpi-lbl">{t.kpiResRate}</div>
                 <div className="kpi-num">{stats.rate}%</div>
-                <div className="kpi-sub">{stats.resolved} of {stats.total || 0} closed</div>
+                <div className="kpi-sub">{t.subClosed(stats.resolved, stats.total || 0)}</div>
               </div>
               <div className="kpi-icon teal"><ChartIcon size={20} /></div>
             </div>
@@ -831,37 +1105,129 @@ export default function App() {
             <div className="analyze-grid fade-up">
               <section className="card" style={{ marginBottom: 0 }}>
                 <div className="card-header">
-                  <h2>Describe the Issue</h2>
-                  <span className="meta-chip"><GlobeIcon size={12} /> EN · FR · AR</span>
+                  <h2>{t.describeIssue}</h2>
+                  <span className="meta-chip">
+                    <GlobeIcon size={12} /> Detected: <strong>{previewLanguage(text)}</strong>
+                  </span>
                 </div>
-                <form onSubmit={handleAnalyze}>
+                <form onSubmit={handleRequestConfirm}>
                   <textarea
                     dir="auto"
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    onChange={(e) => { setText(e.target.value); setConfirmingSubmit(false) }}
                     placeholder="Describe the problem, street or landmark, and how long it has persisted…"
                   />
                   <div className="composer-meta">
-                    <span>Include location &amp; duration for higher accuracy</span>
+                    <span>{t.trustBenchmark}</span>
                     <span className="mono">{text.length} / 2000</span>
+                  </div>
+
+                  <div className="grid-2" style={{ marginBottom: 14 }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>{t.locationLabel}</label>
+                      <input
+                        type="text"
+                        dir="auto"
+                        value={providedLocation}
+                        onChange={(e) => setProvidedLocation(e.target.value)}
+                        placeholder={t.locationPlaceholder}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>Category (Optional — AI predicts if blank)</label>
+                      <select
+                        value={selectedCategory}
+                        onChange={(e) => setSelectedCategory(e.target.value)}
+                      >
+                        <option value="">Auto-detect with AI</option>
+                        {CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label><MapPinIcon size={13} style={{ verticalAlign: 'middle' }} /> Pick Location on Map (Optional)</label>
+                    <LocationMapPicker
+                      latitude={latitude}
+                      longitude={longitude}
+                      onChange={(lat, lng) => { setLatitude(lat); setLongitude(lng) }}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label><CameraIcon size={13} style={{ verticalAlign: 'middle' }} /> {t.photoLabel}</label>
+                    <label className="upload-box">
+                      <span>{imageFile ? imageFile.name : t.photoHint}</span>
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleImageChange}
+                        style={{ maxWidth: 210, border: 'none', padding: 0, background: 'transparent' }}
+                      />
+                    </label>
+                    {imagePreview && (
+                      <div style={{ position: 'relative', marginTop: 8 }}>
+                        <img src={imagePreview} alt="Preview" className="upload-preview" style={{ marginTop: 0 }} />
+                        <button
+                          type="button"
+                          className="btn-delete-confirm"
+                          onClick={removeSelectedPhoto}
+                          style={{ position: 'absolute', top: 10, right: 10, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        >
+                          <CloseIcon size={13} /> {t.cancel} / Remove
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="examples">
                     {EXAMPLES.map((ex) => (
-                      <button type="button" key={ex.label} className="chip" onClick={() => setText(ex.text)}>
+                      <button
+                        type="button"
+                        key={ex.label}
+                        className="chip"
+                        onClick={() => {
+                          setText(ex.text)
+                          setProvidedLocation(ex.location || '')
+                          setConfirmingSubmit(false)
+                        }}
+                      >
                         <span className="chip-lang">{ex.lang}</span>
                         {ex.label}
                       </button>
                     ))}
                   </div>
 
-                  <button className="btn-teal full" type="submit" disabled={loading || !text.trim()}>
-                    {loading ? (
-                      <><span className="spinner" /> Analyzing with CiviTrack NLP…</>
-                    ) : (
-                      <><SparklesIcon size={16} /> Analyze &amp; Route Complaint</>
-                    )}
-                  </button>
+                  {!confirmingSubmit ? (
+                    <button className="btn-teal full" type="submit" disabled={loading || !text.trim()}>
+                      {loading ? (
+                        <><span className="spinner" /> {t.analyzing}</>
+                      ) : (
+                        <><SparklesIcon size={16} /> {t.analyzeBtn}</>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="confirm-box fade-up">
+                      <h4>Confirm submission before sending</h4>
+                      <div className="confirm-meta">
+                        <span><strong>Language preview:</strong> {previewLanguage(text)}</span>
+                        <span><strong>Location:</strong> {providedLocation.trim() || 'Not specified'}{latitude != null ? ` (${latitude.toFixed(4)}, ${longitude.toFixed(4)})` : ''}</span>
+                        <span><strong>Category:</strong> {selectedCategory || 'Auto-detect with AI'}</span>
+                        <span><strong>Photo:</strong> {imageFile ? imageFile.name : 'None'}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn-teal sm" onClick={handleAnalyze} disabled={loading}>
+                          {loading ? <><span className="spinner" /> Sending…</> : 'Confirm & Submit'}
+                        </button>
+                        <button type="button" className="btn-secondary" onClick={() => setConfirmingSubmit(false)}>
+                          Edit
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </form>
               </section>
 
@@ -877,64 +1243,66 @@ export default function App() {
                 ) : !result ? (
                   <div className="result-empty">
                     <div className="result-empty-icon"><SparklesIcon size={24} /></div>
-                    <h3>Ready for live triage</h3>
-                    <p>Submit a complaint on the left to preview predicted category, urgency rationale, extracted location, and similar historical reports.</p>
+                    <h3>{t.readyTitle}</h3>
+                    <p>{t.readyDesc}</p>
                   </div>
                 ) : (
                   <section className="card fade-up" style={{ marginBottom: 0 }}>
                     <div className="card-header">
-                      <h2>Triage Result <span className="mono muted">#{result.id}</span></h2>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <h2>{t.triageResult} <span className="mono muted">#{result.id}</span></h2>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <span className={`badge ${result.status === 'New' ? 'ai-pending' : 'staff-confirmed'}`}>
+                          {result.status === 'New' ? t.pendingStaff : t.confirmedByStaff}
+                        </span>
                         <span className={`badge ${result.priority_level}`}>
                           <AlertIcon size={12} />
                           {result.priority_level}
                         </span>
-                        <span className={`badge ${STATUS_CLASS[result.status] || 'status-New'}`}>{result.status}</span>
                       </div>
                     </div>
 
                     <div className="grid-2">
                       <div className="field">
-                        <div className="label"><TagIcon size={12} /> Predicted Category</div>
+                        <div className="label"><TagIcon size={12} /> {t.predictedCat}</div>
                         <div className="value">{result.complaint_category}</div>
                         <div className="sub">{result.category_source} · {(result.category_confidence * 100).toFixed(1)}% conf</div>
                         <div className="conf-bar"><span style={{ width: `${Math.max(8, result.category_confidence * 100)}%` }} /></div>
                       </div>
                       <div className="field">
-                        <div className="label"><BuildingIcon size={12} /> Recommended Dept.</div>
+                        <div className="label"><BuildingIcon size={12} /> {t.recommendedDept}</div>
                         <div className="value">{result.responsible_department}</div>
-                        <div className="sub">Detected language: <strong>{result.language.toUpperCase()}</strong></div>
+                        <div className="sub">{t.detectedLangLabel} <strong>{result.language.toUpperCase()}</strong></div>
                       </div>
                       <div className="field">
-                        <div className="label"><MapPinIcon size={12} /> Extracted Location</div>
-                        <div className="value">{result.location || 'Not mentioned'}</div>
+                        <div className="label"><MapPinIcon size={12} /> {t.extractedLocation}</div>
+                        <div className="value">{result.location || t.notMentioned}</div>
                         {result.location_missing ? (
                           <div style={{ marginTop: 6 }}>
                             <span className="badge Medium">
                               <AlertIcon size={11} />
-                              Location needed for {result.complaint_category}
+                              {t.locationNeeded} {result.complaint_category}
                             </span>
                           </div>
                         ) : (
-                          <div className="sub">{result.location ? 'Auto-extracted from text' : 'Location optional'}</div>
+                          <div className="sub">{result.location ? t.autoExtracted : t.locationOptional}</div>
                         )}
                       </div>
                       <div className="field">
-                        <div className="label"><CopyCheckIcon size={12} /> Similar Complaints</div>
-                        <div className="value tabular">{result.similar_complaints.count} related</div>
-                        <div className="sub">Multilingual cosine ≥ 50%</div>
+                        <div className="label"><CopyCheckIcon size={12} /> {t.similarComplaints}</div>
+                        <div className="value tabular">{t.relatedLabel(result.similar_complaints.count)}</div>
+                        <div className="sub">{t.cosineHint}</div>
                       </div>
                     </div>
 
                     <div className="field" style={{ marginTop: 12 }}>
-                      <div className="label"><AlertIcon size={12} /> Priority Rationale</div>
+                      <div className="label"><AlertIcon size={12} /> {t.priorityRationale}</div>
                       <div className="sub" style={{ marginTop: 2, color: 'var(--ink-2)' }}>{result.priority_reason}</div>
                     </div>
 
                     <div className="action-callout">
                       <CheckCircleIcon size={18} />
                       <div>
-                        <div className="ac-lbl">Suggested Action</div>
+                        <div className="ac-lbl">{t.suggestedAction}</div>
                         <strong>{result.suggested_action}</strong>
                       </div>
                     </div>
@@ -942,7 +1310,7 @@ export default function App() {
                     {isStaff && result.similar_complaints.top_matches?.length > 0 && (
                       <>
                         <div className="label" style={{ marginTop: 20, fontSize: '0.72rem', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          Top Historical Matches (FAISS)
+                          {t.topMatches}
                         </div>
                         <ul className="matches">
                           {result.similar_complaints.top_matches.map((m, i) => (
@@ -967,8 +1335,8 @@ export default function App() {
           {tab === 'dashboard' && (
             <section className="card fade-up">
               <div className="card-header">
-                <h2>{isStaff ? 'Active Complaint Records' : 'Your Reported Issues'}</h2>
-                <span className="muted tabular">{complaints.length} shown of {allComplaints.length}</span>
+                <h2>{isStaff ? t.activeRecords : t.yourIssues}</h2>
+                <span className="muted tabular">{t.shownOf(complaints.length, allComplaints.length)}</span>
               </div>
 
               <div className="toolbar">
@@ -978,35 +1346,35 @@ export default function App() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search text, street, or category…"
+                    placeholder={t.searchPlaceholder}
                   />
                 </div>
                 <select value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)}>
-                  <option value="">All priorities</option>
+                  <option value="">{t.allPriorities}</option>
                   {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
                 <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-                  <option value="">All statuses</option>
+                  <option value="">{t.allStatuses}</option>
                   {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
                 <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                  <option value="priority">Sort: Highest priority</option>
-                  <option value="newest">Sort: Newest first</option>
+                  <option value="priority">{t.sortPriority}</option>
+                  <option value="newest">{t.sortNewest}</option>
                 </select>
                 {hasFilters && (
-                  <button className="btn-secondary" onClick={resetFilters}>Clear</button>
+                  <button className="btn-secondary" onClick={resetFilters}>{t.clear}</button>
                 )}
               </div>
 
               {complaints.length === 0 ? (
                 <div className="empty-state">
                   <div className="result-empty-icon" style={{ margin: '0 auto 12px' }}><InboxIcon size={24} /></div>
-                  <h3>{hasFilters ? 'No matching complaints' : 'No complaints submitted yet'}</h3>
-                  <p>{hasFilters ? 'Try clearing your search or filter selections.' : 'Submit your first citizen complaint to see it routed here.'}</p>
+                  <h3>{hasFilters ? t.noMatchTitle : t.noComplaintsTitle}</h3>
+                  <p>{hasFilters ? t.noMatchDesc : t.noComplaintsDesc}</p>
                   {hasFilters ? (
-                    <button className="btn-secondary" onClick={resetFilters}>Reset Filters</button>
+                    <button className="btn-secondary" onClick={resetFilters}>{t.resetFilters}</button>
                   ) : (
-                    <button className="btn-teal sm" onClick={() => goTab('submit')}><PlusIcon size={15} /> Submit Complaint</button>
+                    <button className="btn-teal sm" onClick={() => goTab('submit')}><PlusIcon size={15} /> {t.navSubmit}</button>
                   )}
                 </div>
               ) : !isStaff ? (
@@ -1021,9 +1389,38 @@ export default function App() {
                             <span className={`badge ${c.priority_level}`}>{c.priority_level}</span>
                             <span className={`badge ${STATUS_CLASS[c.status] || 'status-New'}`}>{c.status}</span>
                           </div>
-                          <button className="link-btn" onClick={() => setSelectedComplaint(c)}>
-                            View Details <ArrowRightIcon size={13} style={{ verticalAlign: 'middle' }} />
-                          </button>
+                          <div className="row-actions">
+                            {c.status === 'New' && (
+                              confirmDeleteId === c.id ? (
+                                <>
+                                  <button
+                                    className="btn-delete-confirm"
+                                    onClick={() => deleteComplaint(c.id)}
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    className="link-btn"
+                                    style={{ color: 'var(--muted)' }}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  className="btn-delete-link"
+                                  onClick={() => setConfirmDeleteId(c.id)}
+                                  title="Withdraw complaint"
+                                >
+                                  <TrashIcon size={13} /> Delete
+                                </button>
+                              )
+                            )}
+                            <button className="link-btn" onClick={() => setSelectedComplaint(c)}>
+                              View Details <ArrowRightIcon size={13} style={{ verticalAlign: 'middle' }} />
+                            </button>
+                          </div>
                         </div>
                         <p className="citizen-card-text" dir="auto">{c.input_text}</p>
                         <div className="citizen-meta">
@@ -1053,13 +1450,13 @@ export default function App() {
                   <table>
                     <thead>
                       <tr>
-                        <th>ID</th>
-                        <th>Complaint</th>
-                        <th>Category</th>
-                        <th>Priority</th>
-                        <th>Similar</th>
-                        <th>Status</th>
-                        <th>Actions</th>
+                        <th>{t.thId}</th>
+                        <th>{t.thComplaint}</th>
+                        <th>{t.thCategory}</th>
+                        <th>{t.thPriority}</th>
+                        <th>{t.thSimilar}</th>
+                        <th>{t.thStatus}</th>
+                        <th>{t.thActions}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1118,14 +1515,22 @@ export default function App() {
             </section>
           )}
 
+          {/* ---------------- GEOGRAPHIC MAP TAB (ADMIN) ---------------- */}
+          {tab === 'map' && isStaff && (
+            <AdminGeoMap
+              complaints={allComplaints}
+              onSelectComplaint={(c) => setSelectedComplaint(c)}
+            />
+          )}
+
           {/* ---------------- ANALYTICS TAB (ADMIN) ---------------- */}
           {tab === 'analytics' && isStaff && analytics && (
             <div className="fade-up">
               <div className="grid-2" style={{ marginBottom: 20 }}>
                 <section className="card" style={{ marginBottom: 0 }}>
                   <div className="card-header">
-                    <h2>Distribution by Category</h2>
-                    <span className="muted tabular">{Object.keys(analytics.by_category).length} active</span>
+                    <h2>{t.distCategory}</h2>
+                    <span className="muted tabular">{Object.keys(analytics.by_category).length}</span>
                   </div>
                   {Object.entries(analytics.by_category).length === 0 ? (
                     <p className="muted">Submit complaints to populate category breakdown.</p>
@@ -1143,8 +1548,8 @@ export default function App() {
 
                 <section className="card" style={{ marginBottom: 0 }}>
                   <div className="card-header">
-                    <h2>Distribution by Priority</h2>
-                    <span className="muted tabular">{analytics.total_complaints} total</span>
+                    <h2>{t.distPriority}</h2>
+                    <span className="muted tabular">{analytics.total_complaints}</span>
                   </div>
                   {Object.entries(analytics.by_priority).map(([lvl, count]) => (
                     <div className="bar-row" key={lvl}>
@@ -1160,7 +1565,7 @@ export default function App() {
                   {Object.keys(analytics.by_language || {}).length > 0 && (
                     <div style={{ marginTop: 22, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
                       <div className="muted" style={{ fontWeight: 700, fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>
-                        Languages Detected
+                        {t.langsDetected}
                       </div>
                       <div className="lang-pills">
                         {Object.entries(analytics.by_language).map(([lang, count]) => (
@@ -1175,11 +1580,15 @@ export default function App() {
                 </section>
               </div>
 
+              <div className="insight-banner" style={{ marginBottom: 16 }}>
+                <LayersIcon size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>{t.benchmarkNote}</span>
+              </div>
               {analytics.model_evaluation?.nyc311_test_comparison?.length > 0 && (
                 <section className="card">
                   <div className="card-header">
-                    <h2>Offline NLP Model Benchmarks</h2>
-                    <span className="stage-tag">NYC 311 · 24,000 real complaints</span>
+                    <h2>{t.offlineBenchmarks}</h2>
+                    <span className="stage-tag">NYC 311 · 24,000</span>
                   </div>
                   {analytics.model_evaluation.template_overlap && (
                     <div className="insight-banner">
@@ -1194,11 +1603,11 @@ export default function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Model</th>
-                          <th>Method Family</th>
-                          <th>Train Time</th>
-                          <th>Test Macro-F1</th>
-                          <th>Unseen Free-Text Acc</th>
+                          <th>{t.colModel}</th>
+                          <th>{t.colFamily}</th>
+                          <th>{t.colTrain}</th>
+                          <th>{t.colF1}</th>
+                          <th>{t.colFreeText}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1291,6 +1700,122 @@ export default function App() {
                   <strong>{selectedComplaint.suggested_action}</strong>
                 </div>
               </div>
+
+              <div className="field" style={{ marginBottom: 14 }}>
+                <div className="label"><ClockIcon size={12} /> Tracking Timeline</div>
+                <div className="sub" style={{ display: 'grid', gap: 4, color: 'var(--ink-2)', fontSize: '0.82rem' }}>
+                  <span><strong>Submitted:</strong> {formatDate(selectedComplaint.created_at) || '—'}</span>
+                  <span><strong>Assigned:</strong> {selectedComplaint.assigned_at ? formatDate(selectedComplaint.assigned_at) : 'Not assigned yet'}</span>
+                  <span><strong>Last update:</strong> {formatDate(selectedComplaint.updated_at || selectedComplaint.created_at) || '—'}</span>
+                  <span><strong>Expected resolution:</strong> {selectedComplaint.expected_resolution_date || 'Not scheduled yet'}</span>
+                  {selectedComplaint.latitude != null && selectedComplaint.longitude != null && (
+                    <span><strong>Map pin:</strong> {Number(selectedComplaint.latitude).toFixed(5)}, {Number(selectedComplaint.longitude).toFixed(5)}</span>
+                  )}
+                </div>
+              </div>
+
+              {selectedComplaint.staff_response && (
+                <div className="staff-reply-box">
+                  <div className="sr-lbl">Municipal Staff Response</div>
+                  <div>{selectedComplaint.staff_response}</div>
+                </div>
+              )}
+
+              {selectedComplaint.resolution_description && (
+                <div className="action-callout" style={{ marginTop: 0, marginBottom: 14 }}>
+                  <CheckCircleIcon size={18} />
+                  <div>
+                    <div className="ac-lbl">Resolution Description</div>
+                    <strong>{selectedComplaint.resolution_description}</strong>
+                  </div>
+                </div>
+              )}
+
+              {(selectedComplaint.image_url || selectedComplaint.after_image_url) && (
+                <div className="before-after-grid">
+                  {selectedComplaint.image_url && (
+                    <div className="ba-card">
+                      <span>Before (Citizen Photo)</span>
+                      <img src={selectedComplaint.image_url} alt="Before" />
+                    </div>
+                  )}
+                  {selectedComplaint.after_image_url && (
+                    <div className="ba-card">
+                      <span>After (Resolution Photo)</span>
+                      <img src={selectedComplaint.after_image_url} alt="After" />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isStaff && (
+                <div className="admin-response-form">
+                  <strong style={{ fontSize: '0.86rem' }}>Staff Response &amp; Resolution Update</strong>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Expected Resolution Date</label>
+                    <input
+                      type="date"
+                      value={expectedDate}
+                      onChange={(e) => setExpectedDate(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Municipal Staff Response</label>
+                    <textarea
+                      value={staffReply}
+                      onChange={(e) => setStaffReply(e.target.value)}
+                      placeholder="Write a response visible to the citizen…"
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Resolution Description</label>
+                    <textarea
+                      value={resolutionDesc}
+                      onChange={(e) => setResolutionDesc(e.target.value)}
+                      placeholder="Describe the repair or work completed…"
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Upload After-Resolution Photo</label>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleUploadAfterPhoto}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-teal sm"
+                    onClick={handleSaveStaffDetails}
+                    disabled={savingMeta}
+                  >
+                    {savingMeta ? 'Saving…' : 'Save Update & Notify Citizen'}
+                  </button>
+                </div>
+              )}
+
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--muted)', margin: '20px 0 6px' }}>
+                {t.auditHistory}
+              </div>
+              {selectedComplaint.audit_log?.length > 0 ? (
+                <ul className="audit-timeline">
+                  {selectedComplaint.audit_log.map((log) => (
+                    <li className="audit-item" key={log.id}>
+                      <div className="audit-head">
+                        <span><strong>{log.actor_name}</strong> ({log.actor_role})</span>
+                        <span>{formatDate(log.created_at)}</span>
+                      </div>
+                      <div className="audit-change">
+                        {log.action === 'created'
+                          ? log.new_value
+                          : `${log.field}: ${log.old_value ?? '—'} → ${log.new_value ?? '—'}`}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">{t.noAudit}</p>
+              )}
 
               {selectedComplaint.similar_complaints?.top_matches?.length > 0 && (
                 <>
