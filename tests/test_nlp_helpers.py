@@ -1,0 +1,56 @@
+"""Unit tests for deterministic NLP helper functions in ml/pipeline.py."""
+
+from ml.pipeline import detect_language, extract_location_rules, score_priority_rules
+
+
+def test_detect_language_english():
+    assert detect_language("There is no public lighting on our street for three days.") == "en"
+
+
+def test_detect_language_french():
+    assert detect_language("Il n'y a plus de lumière dans la rue pour des jours.") == "fr"
+
+
+def test_detect_language_arabic():
+    assert detect_language("لا توجد إنارة عمومية في شارعنا منذ ثلاثة أيام") == "ar"
+
+
+def test_extract_location_street_and_zip():
+    loc = extract_location_rules("Major water leak on Oakwood Avenue near 11201.")
+    assert loc is not None
+    assert "Oakwood Avenue" in loc
+    assert "11201" in loc
+
+
+def test_extract_location_none_when_missing():
+    assert extract_location_rules("The streetlights are completely dark at night.") is None
+
+
+def test_priority_critical_keyword():
+    level, reason = score_priority_rules("There is a gas leak in the basement!", similar_count=0)
+    assert level == "Critical"
+    assert "gas leak" in reason.lower()
+
+
+def test_priority_high_from_risk_and_duration():
+    level, _ = score_priority_rules(
+        "No public lighting for three days, becoming dangerous at night.",
+        similar_count=2,
+    )
+    assert level == "High"
+
+
+def test_priority_high_from_hotspot():
+    level, reason = score_priority_rules("Street lamp issue", similar_count=12)
+    assert level == "High"
+    assert "hotspot" in reason.lower()
+
+
+def test_priority_medium():
+    level, _ = score_priority_rules("Overflowing trash bin on corner.", similar_count=1)
+    assert level == "Medium"
+
+
+def test_priority_low():
+    level, _ = score_priority_rules("Request to paint park bench.", similar_count=0)
+    assert level == "Low"
