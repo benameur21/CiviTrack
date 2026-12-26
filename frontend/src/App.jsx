@@ -496,13 +496,29 @@ export default function App() {
 
   const handleSaveStaffDetails = async () => {
     if (!selectedComplaint) return
+    const patch = {}
+    const nextReply = staffReply.trim()
+    const nextDesc = resolutionDesc.trim()
+    const nextDate = expectedDate.trim()
+
+    if (nextReply !== (selectedComplaint.staff_response || '').trim() && nextReply) {
+      patch.staff_response = nextReply
+    }
+    if (nextDesc !== (selectedComplaint.resolution_description || '').trim() && nextDesc) {
+      patch.resolution_description = nextDesc
+    }
+    if (nextDate !== (selectedComplaint.expected_resolution_date || '').trim() && nextDate) {
+      patch.expected_resolution_date = nextDate
+    }
+
+    if (Object.keys(patch).length === 0) {
+      notify('No new changes to save', 'info')
+      return
+    }
+
     setSavingMeta(true)
     try {
-      await updateComplaint(selectedComplaint.id, {
-        staff_response: staffReply,
-        resolution_description: resolutionDesc,
-        expected_resolution_date: expectedDate || null,
-      })
+      await updateComplaint(selectedComplaint.id, patch)
       loadNotifications()
     } finally {
       setSavingMeta(false)
@@ -1476,13 +1492,9 @@ export default function App() {
                             <div className="muted" style={{ fontSize: '0.73rem' }}>{c.language.toUpperCase()}</div>
                           </td>
                           <td>
-                            <select
-                              className="select-compact"
-                              value={c.priority_level}
-                              onChange={(e) => updateComplaint(c.id, { priority_level: e.target.value })}
-                            >
-                              {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                            </select>
+                            <span className={`badge ${c.priority_level}`}>
+                              {c.priority_level}
+                            </span>
                           </td>
                           <td className="tabular">
                             <span className="score-pill">{c.similar_complaints?.count ?? 0}</span>

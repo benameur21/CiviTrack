@@ -481,13 +481,18 @@ def update_complaint(
         "expected_resolution_date",
     )
     old_status = record.status
+    changed_map: dict[str, str | None] = {}
     for field_name in tracked_fields:
         new_val = getattr(patch, field_name)
-        if new_val is not None:
-            old_val = getattr(record, field_name)
-            if old_val != new_val:
-                setattr(record, field_name, new_val)
-                changes.append((field_name, old_val, new_val))
+        if new_val is None:
+            continue
+        norm_new = new_val.strip() or None if isinstance(new_val, str) else new_val
+        old_val = getattr(record, field_name)
+        norm_old = old_val.strip() or None if isinstance(old_val, str) else old_val
+        if norm_old != norm_new:
+            setattr(record, field_name, norm_new)
+            changes.append((field_name, norm_old, norm_new))
+            changed_map[field_name] = norm_new
 
     if changes:
         record.updated_at = datetime.now(timezone.utc)
@@ -507,28 +512,44 @@ def update_complaint(
             )
         )
 
-    # Notify citizen on status change or staff response
-    if patch.status and patch.status != old_status:
+    # Notify citizen ONLY about the specific field(s) that actually changed
+    if "status" in changed_map:
         msg_map = {
             "In Review": f"Your complaint #{record.id} is now under review by municipal staff.",
             "Assigned": f"Your complaint #{record.id} has been assigned to {record.responsible_department}.",
             "Resolved": f"Your complaint #{record.id} has been marked as resolved.",
         }
-        if patch.status in msg_map:
+        if record.status in msg_map:
             _create_notification(
                 db,
                 user_id=record.user_id,
                 complaint_id=record.id,
-                title=f"Complaint #{record.id}: {patch.status}",
-                message=msg_map[patch.status],
+                title=f"Complaint #{record.id}: {record.status}",
+                message=msg_map[record.status],
             )
-    elif patch.staff_response:
+    if changed_map.get("expected_resolution_date"):
+        _create_notification(
+            db,
+            user_id=record.user_id,
+            complaint_id=record.id,
+            title=f"Expected date set for #{record.id}",
+            message=f"Expected resolution date: {changed_map['expected_resolution_date']}.",
+        )
+    if changed_map.get("staff_response"):
         _create_notification(
             db,
             user_id=record.user_id,
             complaint_id=record.id,
             title=f"New staff response on #{record.id}",
-            message=patch.staff_response[:160],
+            message=str(changed_map["staff_response"])[:160],
+        )
+    if changed_map.get("resolution_description"):
+        _create_notification(
+            db,
+            user_id=record.user_id,
+            complaint_id=record.id,
+            title=f"Resolution details added for #{record.id}",
+            message=str(changed_map["resolution_description"])[:160],
         )
 
     db.commit()
